@@ -163,7 +163,7 @@ export function createS3BlobProvider<T extends Record<string, any>>(
   function askedId(params?: GetListParams): string | undefined {
     const filter = params?.filter as { field?: unknown; operator?: unknown; value?: unknown } | undefined;
     if (filter == null) return undefined;
-    if (filter.field === idField && filter.operator === 'eq') return String(filter.value);
+    if (filter.field === idField && filter.operator === 'eq' && filter.value != null) return String(filter.value);
     throw new Error(`createS3BlobProvider.getList answers no filter but { field: '${idField}', operator: 'eq' }: it holds content only`);
   }
 
