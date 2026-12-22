@@ -27,6 +27,7 @@
  */
 
 import { keySegment } from './key-segment.js';
+import { sendWith } from './errors.js';
 import type { S3Client } from '@aws-sdk/client-s3';
 import {
   PutObjectCommand,
@@ -86,6 +87,7 @@ export function createS3BlobProvider<T extends Record<string, any>>(
   options: S3BlobProviderOptions,
 ): DataProvider<T> {
   const { client, bucket, contentFields, publicBaseUrl, urlFor } = options;
+  const send = sendWith(client);
   const prefix = options.prefix ?? '';
   const idField = options.idField ?? 'id';
   const contentSet = new Set(contentFields);
@@ -121,7 +123,7 @@ export function createS3BlobProvider<T extends Record<string, any>>(
       contentType = 'application/json';
     }
 
-    await client.send(new PutObjectCommand({
+    await send(new PutObjectCommand({
       Bucket: bucket,
       Key: blobKey(id, field),
       Body: body,
@@ -130,7 +132,7 @@ export function createS3BlobProvider<T extends Record<string, any>>(
   }
 
   async function getBlob(id: string, field: string): Promise<Uint8Array> {
-    const response = await client.send(new GetObjectCommand({
+    const response = await send(new GetObjectCommand({
       Bucket: bucket,
       Key: blobKey(id, field),
     }));
@@ -139,7 +141,7 @@ export function createS3BlobProvider<T extends Record<string, any>>(
 
   async function deleteBlob(id: string, field: string): Promise<void> {
     try {
-      await client.send(new DeleteObjectCommand({
+      await send(new DeleteObjectCommand({
         Bucket: bucket,
         Key: blobKey(id, field),
       }));

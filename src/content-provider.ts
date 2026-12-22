@@ -22,7 +22,7 @@ import {
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
 import { applyQuery, compareBinary } from '@zodal/store';
-import { isNotFound } from './errors.js';
+import { isMissingObject, notFound, sendWith } from './errors.js';
 
 /** Content reference — matches @zodal/core ContentRef (available in >= 0.2.0). */
 export interface ContentRef {
@@ -73,6 +73,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     listStrategy = 'reference',
     detailStrategy = 'reference',
   } = options;
+  const send = sendWith(client);
   const prefix = options.prefix ?? '';
   const idField = options.idField ?? 'id';
   const contentSet = new Set(contentFields);
@@ -95,11 +96,20 @@ export function createS3ContentProvider<T extends Record<string, any>>(
   // --- S3 operations ---
 
   async function readMeta(id: string): Promise<Record<string, any>> {
-    const response = await client.send(new GetObjectCommand({
+    const response = await send(new GetObjectCommand({
       Bucket: bucket, Key: metaKey(id),
     }));
     const body = await response.Body!.transformToString();
     return JSON.parse(body);
+  }
+
+  /** `readMeta`, rejecting with `NotFound` when there is no such item. */
+  async function readExistingMeta(id: string): Promise<Record<string, any>> {
+    try {
+      return await readMeta(id);
+    } catch (err) {
+      throw isMissingObject(err) ? notFound(id) : err;
+    }
   }
 
   async function metaExists(id: string): Promise<boolean> {
@@ -107,20 +117,20 @@ export function createS3ContentProvider<T extends Record<string, any>>(
       await readMeta(id);
       return true;
     } catch (err) {
-      if (isNotFound(err)) return false;
+      if (isMissingObject(err)) return false;
       throw err;
     }
   }
 
   async function writeMeta(id: string, meta: Record<string, any>): Promise<void> {
-    await client.send(new PutObjectCommand({
+    await send(new PutObjectCommand({
       Bucket: bucket, Key: metaKey(id),
       Body: JSON.stringify(meta), ContentType: 'application/json',
     }));
   }
 
   async function readContent(id: string, field: string): Promise<unknown> {
-    const response = await client.send(new GetObjectCommand({
+    const response = await send(new GetObjectCommand({
       Bucket: bucket, Key: contentKey(id, field),
     }));
     // Return as Uint8Array for binary content
@@ -145,7 +155,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
       contentType = 'application/json';
     }
 
-    await client.send(new PutObjectCommand({
+    await send(new PutObjectCommand({
       Bucket: bucket, Key: contentKey(id, field),
       Body: body, ContentType: contentType,
     }));
@@ -155,7 +165,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     // Delete all content objects for this item
     for (const field of contentFields) {
       try {
-        await client.send(new DeleteObjectCommand({
+        await send(new DeleteObjectCommand({
           Bucket: bucket, Key: contentKey(id, field),
         }));
       } catch {
@@ -165,7 +175,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
   }
 
   async function deleteMeta(id: string): Promise<void> {
-    await client.send(new DeleteObjectCommand({
+    await send(new DeleteObjectCommand({
       Bucket: bucket, Key: metaKey(id),
     }));
   }
@@ -211,7 +221,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     let continuationToken: string | undefined;
 
     do {
-      const response = await client.send(new ListObjectsV2Command({
+      const response = await send(new ListObjectsV2Command({
         Bucket: bucket, Prefix: prefix, ContinuationToken: continuationToken,
       }));
 
@@ -220,7 +230,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
           // Only read .json files directly under prefix (not content sub-keys)
           if (obj.Key && obj.Key.endsWith('.json') && !obj.Key.includes('/', prefix.length)) {
             try {
-              const resp = await client.send(new GetObjectCommand({
+              const resp = await send(new GetObjectCommand({
                 Bucket: bucket, Key: obj.Key,
               }));
               const body = await resp.Body!.transformToString();
@@ -256,7 +266,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     },
 
     async getOne(id: string): Promise<T> {
-      const meta = await readMeta(id);
+      const meta = await readExistingMeta(id);
 
       if (detailStrategy === 'eager') {
         for (const field of contentFields) {
@@ -302,11 +312,11 @@ export function createS3ContentProvider<T extends Record<string, any>>(
 
       let result: Record<string, any>;
       if (Object.keys(meta).length > 0) {
-        const existing = await readMeta(id);
+        const existing = await readExistingMeta(id);
         result = { ...existing, ...meta };
         await writeMeta(id, result);
       } else {
-        result = await readMeta(id);
+        result = await readExistingMeta(id);
       }
 
       for (const [field, value] of Object.entries(content)) {
@@ -329,7 +339,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
 
     async delete(id: string): Promise<void> {
       // S3 deletes of a missing key succeed silently, so check first.
-      if (!(await metaExists(id))) throw new Error(`Item not found: ${id}`);
+      if (!(await metaExists(id))) throw notFound(id);
       await deleteContent(id);
       await deleteMeta(id);
     },
