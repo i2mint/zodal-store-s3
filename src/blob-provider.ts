@@ -27,12 +27,11 @@
  */
 
 import { keySegment } from './key-segment.js';
-import { sendWith } from './errors.js';
+import { deleteAll, isMissingObject, sendWith } from './errors.js';
 import type { S3Client } from '@aws-sdk/client-s3';
 import {
   PutObjectCommand,
   GetObjectCommand,
-  DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
@@ -139,33 +138,41 @@ export function createS3BlobProvider<T extends Record<string, any>>(
     return response.Body!.transformToByteArray();
   }
 
-  async function deleteBlob(id: string, field: string): Promise<void> {
-    try {
-      await send(new DeleteObjectCommand({
-        Bucket: bucket,
-        Key: blobKey(id, field),
-      }));
-    } catch {
-      // swallow — blob may not exist
+  /**
+   * Item `id`'s stored fields. Only "no such object" leaves a field out. Any other failure is thrown:
+   * read as "no content", it would let a caller that writes only what is absent replace the content.
+   */
+  async function readItem(id: string): Promise<Record<string, any>> {
+    const result: Record<string, any> = { [idField]: id };
+    for (const field of contentFields) {
+      try {
+        result[field] = await getBlob(id, field);
+      } catch (err) {
+        if (!isMissingObject(err)) throw err;
+      }
     }
+    return result;
+  }
+
+  /** The id a list call filters on, when that is all it filters on. */
+  function askedId(params?: GetListParams): string | undefined {
+    const filter = params?.filter as { field?: unknown; operator?: unknown; value?: unknown } | undefined;
+    return filter?.field === idField && filter.operator === 'eq' ? String(filter.value) : undefined;
   }
 
   return {
-    async getList(): Promise<GetListResult<T>> {
-      // Content-only provider — metadata provider handles listing
-      return { data: [], total: 0 };
+    async getList(params?: GetListParams): Promise<GetListResult<T>> {
+      // Content-only provider: the metadata provider handles listing. The one question answered is
+      // "do you hold this id?": the bifurcated provider of @zodal/store 0.2 asks it when `getOne`
+      // fails, and takes a total of 0 for "no content", which `ifAbsent` then replaces.
+      const id = askedId(params);
+      if (id === undefined) return { data: [], total: 0 };
+      const held = Object.keys(await readItem(id)).some((key) => contentSet.has(key));
+      return held ? { data: [{ [idField]: id } as T], total: 1 } : { data: [], total: 0 };
     },
 
     async getOne(id: string): Promise<T> {
-      const result: Record<string, any> = { [idField]: id };
-      for (const field of contentFields) {
-        try {
-          result[field] = await getBlob(id, field);
-        } catch {
-          // Field may not have been stored yet
-        }
-      }
-      return result as T;
+      return (await readItem(id)) as T;
     },
 
     async create(data: Partial<T>): Promise<T> {
@@ -192,9 +199,7 @@ export function createS3BlobProvider<T extends Record<string, any>>(
     },
 
     async delete(id: string): Promise<void> {
-      for (const field of contentFields) {
-        await deleteBlob(id, field);
-      }
+      await deleteAll(send, bucket, contentFields.map((field) => blobKey(id, field)));
     },
 
     async deleteMany(ids: string[]): Promise<void> {

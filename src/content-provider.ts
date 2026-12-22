@@ -22,7 +22,7 @@ import {
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
 import { applyQuery, compareBinary } from '@zodal/store';
-import { isMissingObject, notFound, sendWith } from './errors.js';
+import { deleteAll, isMissingObject, notFound, sendWith } from './errors.js';
 
 /** Content reference — matches @zodal/core ContentRef (available in >= 0.2.0). */
 export interface ContentRef {
@@ -162,16 +162,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
   }
 
   async function deleteContent(id: string): Promise<void> {
-    // Delete all content objects for this item
-    for (const field of contentFields) {
-      try {
-        await send(new DeleteObjectCommand({
-          Bucket: bucket, Key: contentKey(id, field),
-        }));
-      } catch {
-        // swallow — content may not exist
-      }
-    }
+    await deleteAll(send, bucket, contentFields.map((field) => contentKey(id, field)));
   }
 
   async function deleteMeta(id: string): Promise<void> {
@@ -340,7 +331,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     async delete(id: string): Promise<void> {
       // S3 deletes of a missing key succeed silently, so check first.
       if (!(await metaExists(id))) throw notFound(id);
-      await deleteContent(id);
+      await deleteContent(id); // first: when it fails the item stays, and can be deleted again
       await deleteMeta(id);
     },
 
