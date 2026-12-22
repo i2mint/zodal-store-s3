@@ -154,17 +154,22 @@ export function createS3BlobProvider<T extends Record<string, any>>(
     return result;
   }
 
-  /** The id a list call filters on, when that is all it filters on. */
+  /**
+   * The id a list call asks about, or `undefined` for a call without a filter. The bifurcated provider of
+   * @zodal/store 0.2 asks "do you hold this id?" when `getOne` fails, and takes a total of 0 for "no
+   * content", which `ifAbsent` then replaces. So a filter that cannot be answered here (another `idField`
+   * than this provider's, for one) is an error, never a 0.
+   */
   function askedId(params?: GetListParams): string | undefined {
     const filter = params?.filter as { field?: unknown; operator?: unknown; value?: unknown } | undefined;
-    return filter?.field === idField && filter.operator === 'eq' ? String(filter.value) : undefined;
+    if (filter == null) return undefined;
+    if (filter.field === idField && filter.operator === 'eq') return String(filter.value);
+    throw new Error(`createS3BlobProvider.getList answers no filter but { field: '${idField}', operator: 'eq' }: it holds content only`);
   }
 
   return {
     async getList(params?: GetListParams): Promise<GetListResult<T>> {
-      // Content-only provider: the metadata provider handles listing. The one question answered is
-      // "do you hold this id?": the bifurcated provider of @zodal/store 0.2 asks it when `getOne`
-      // fails, and takes a total of 0 for "no content", which `ifAbsent` then replaces.
+      // Content-only provider: the metadata provider handles listing. This one says only whether it holds an id.
       const id = askedId(params);
       if (id === undefined) return { data: [], total: 0 };
       const held = Object.keys(await readItem(id)).some((key) => contentSet.has(key));

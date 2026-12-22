@@ -54,7 +54,22 @@ describe('an object that cannot be read or deleted is not a missing one', () => 
     await p.create({ id: '1', thumb: 'small' });
     expect([await held('1'), await held('2')]).toEqual([1, 0]);
     expect((await p.getList({})).total).toBe(0);
+    await expect(p.getList({ filter: { field: 'name', operator: 'eq', value: '1' } })).rejects.toThrow(/no filter but/);
     expect(Object.keys(await p.getOne('2'))).toEqual(['id']);
+  });
+
+  it('blob: content that cannot be read is not replaced when the bifurcated provider has another idField', async () => {
+    const { client, state } = failingOn('GetObjectCommand', '/body', 'SlowDown');
+    const both = createBifurcatedProvider<any>({
+      metadataProvider: createInMemoryProvider([{ slug: 'a' }], { idField: 'slug' } as any) as any,
+      contentProvider: blobs(client) as any,
+      contentFields: ['body'],
+      idField: 'slug',
+    });
+    await both.setContent!('a', 'body', 'precious');
+    await expect(both.setContent!('a', 'body', 'new', { ifAbsent: true })).rejects.toMatchObject({ name: 'SlowDown' });
+    state.on = false;
+    expect(text(await both.getContent!('a', 'body'))).toBe('precious');
   });
 
   it('delete reports an object it cannot delete, after trying the others; the content provider keeps the item', async () => {
