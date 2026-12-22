@@ -75,7 +75,7 @@ Only S3's "no such key" means "no item" or "no content". Any other failure (acce
 
 **Grant `s3:ListBucket` on the bucket.** Without it S3 answers 403 `AccessDenied`, not "no such key", for an object that is not there, so reading an item that lacks any one of its content fields rejects, and so does a first `ifAbsent` write.
 
-`delete` rejects when a content object cannot be deleted, after trying the others; `createS3ContentProvider` then keeps the item, so the call can be repeated; its `deleteMany` stops there. Behind `createBifurcatedProvider` of `@zodal/store`, `delete` and `update` pass over a failure of the content provider: the item goes, or is updated, and the content object stays as it was.
+`delete` rejects when a content object cannot be deleted, after trying the others; `createS3ContentProvider` then keeps the item, so the call can be repeated; its `deleteMany` stops there. Behind `createBifurcatedProvider` of `@zodal/store` up to 0.2, `delete` and `update` pass over a failure of the content provider: the item goes, or is updated, and the content stays as it was. From 0.3 on they reject.
 
 ## Capabilities
 
