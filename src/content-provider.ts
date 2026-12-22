@@ -22,7 +22,7 @@ import {
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
 import { applyQuery, compareBinary } from '@zodal/store';
-import { isNotFound } from './errors.js';
+import { isMissingObject, notFound } from './errors.js';
 
 /** Content reference — matches @zodal/core ContentRef (available in >= 0.2.0). */
 export interface ContentRef {
@@ -102,12 +102,21 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     return JSON.parse(body);
   }
 
+  /** `readMeta`, rejecting with `NotFound` when there is no such item. */
+  async function readExistingMeta(id: string): Promise<Record<string, any>> {
+    try {
+      return await readMeta(id);
+    } catch (err) {
+      throw isMissingObject(err) ? notFound(id) : err;
+    }
+  }
+
   async function metaExists(id: string): Promise<boolean> {
     try {
       await readMeta(id);
       return true;
     } catch (err) {
-      if (isNotFound(err)) return false;
+      if (isMissingObject(err)) return false;
       throw err;
     }
   }
@@ -256,7 +265,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     },
 
     async getOne(id: string): Promise<T> {
-      const meta = await readMeta(id);
+      const meta = await readExistingMeta(id);
 
       if (detailStrategy === 'eager') {
         for (const field of contentFields) {
@@ -302,11 +311,11 @@ export function createS3ContentProvider<T extends Record<string, any>>(
 
       let result: Record<string, any>;
       if (Object.keys(meta).length > 0) {
-        const existing = await readMeta(id);
+        const existing = await readExistingMeta(id);
         result = { ...existing, ...meta };
         await writeMeta(id, result);
       } else {
-        result = await readMeta(id);
+        result = await readExistingMeta(id);
       }
 
       for (const [field, value] of Object.entries(content)) {
@@ -329,7 +338,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
 
     async delete(id: string): Promise<void> {
       // S3 deletes of a missing key succeed silently, so check first.
-      if (!(await metaExists(id))) throw new Error(`Item not found: ${id}`);
+      if (!(await metaExists(id))) throw notFound(id);
       await deleteContent(id);
       await deleteMeta(id);
     },

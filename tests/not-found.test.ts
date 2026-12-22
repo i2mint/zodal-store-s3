@@ -1,0 +1,28 @@
+import { describe, it, expect } from 'vitest';
+import { createS3ContentProvider, createS3Provider } from '../src/index.js';
+
+type Row = { id: string; name: string; body?: string };
+
+const failing = (name: string, httpStatusCode: number) =>
+  ({ send: async () => { throw Object.assign(new Error(name), { name, $metadata: { httpStatusCode } }); } }) as any;
+
+/** `isNotFound` of @zodal/store 0.3.0 knows the error by its name (zodal#183). */
+describe('a missing object rejects with NotFound, a missing bucket does not', () => {
+  const providers = {
+    items: (client: any) => createS3Provider<Row>({ client, bucket: 'b' }),
+    content: (client: any) => createS3ContentProvider<Row>({ client, bucket: 'b', contentFields: ['body'] }),
+  };
+
+  it.each(Object.entries(providers))('%s', async (_name, make) => {
+    const calls = (p: ReturnType<typeof make>) => [() => p.getOne('x'), () => p.update('x', { name: 'b' }), () => p.update('x', {}), () => p.delete('x')];
+    for (const call of calls(make(failing('NoSuchKey', 404)))) {
+      await expect(call()).rejects.toMatchObject({ name: 'NotFound', id: 'x', message: 'Item not found: x' });
+    }
+    for (const [name, status] of [['NoSuchBucket', 404], ['AccessDenied', 403]] as const) {
+      const p = make(failing(name, status));
+      for (const call of calls(p)) await expect(call()).rejects.toMatchObject({ name });
+      await expect(p.updateMany(['x'], { name: 'b' })).rejects.toMatchObject({ name });
+      await expect(p.create({ id: 'x', name: 'a' })).rejects.toMatchObject({ name });
+    }
+  });
+});

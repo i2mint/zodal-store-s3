@@ -17,7 +17,7 @@ import {
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
 import { applyQuery } from '@zodal/store';
-import { isNotFound } from './errors.js';
+import { isMissingObject, notFound } from './errors.js';
 import { keySegment, legacySegment } from './key-segment.js';
 
 export interface S3ProviderOptions {
@@ -57,7 +57,7 @@ export function createS3Provider<T extends Record<string, any>>(
       return { item: await readObject(itemKey(id)), key: itemKey(id) };
     } catch (err) {
       const legacy = legacyKey(id);
-      if (!legacy || !isNotFound(err)) throw err;
+      if (!legacy || !isMissingObject(err)) throw err;
       return { item: await readObject(legacy), key: legacy };
     }
   }
@@ -67,7 +67,7 @@ export function createS3Provider<T extends Record<string, any>>(
     try {
       return await readItem(id);
     } catch (err) {
-      if (isNotFound(err)) throw new Error(`Item not found: ${id}`);
+      if (isMissingObject(err)) throw notFound(id);
       throw err;
     }
   }
@@ -78,7 +78,7 @@ export function createS3Provider<T extends Record<string, any>>(
       await readItem(id);
       return true;
     } catch (err) {
-      if (isNotFound(err)) return false;
+      if (isMissingObject(err)) return false;
       throw err;
     }
   }
@@ -185,7 +185,7 @@ export function createS3Provider<T extends Record<string, any>>(
         try {
           found = await readItem(id);
         } catch (err) {
-          if (isNotFound(err)) continue;
+          if (isMissingObject(err)) continue;
           throw err;
         }
         const item = { ...found.item, ...data };
