@@ -220,14 +220,20 @@ export function createS3ContentProvider<T extends Record<string, any>>(
         for (const obj of response.Contents) {
           // Only read .json files directly under prefix (not content sub-keys)
           if (obj.Key && obj.Key.endsWith('.json') && !obj.Key.includes('/', prefix.length)) {
+            let body: string;
             try {
               const resp = await send(new GetObjectCommand({
                 Bucket: bucket, Key: obj.Key,
               }));
-              const body = await resp.Body!.transformToString();
+              body = await resp.Body!.transformToString();
+            } catch (err) {
+              if (isMissingObject(err)) continue; // deleted since the listing
+              throw err; // left out, it would read as "no such item"
+            }
+            try {
               items.push(JSON.parse(body));
             } catch {
-              // skip unreadable
+              // not JSON, so not an item of this store
             }
           }
         }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createBifurcatedProvider, createInMemoryProvider } from '@zodal/store';
-import { S3Client } from '@aws-sdk/client-s3';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createS3BlobProvider, createS3ContentProvider } from '../src/index.js';
 import { createPresignedRefGenerator } from '../src/presigned.js';
 import { createFakeS3Client } from './fake-s3-client.js';
@@ -87,6 +87,17 @@ describe('an object that cannot be read or deleted is not a missing one', () => 
     await content.delete('1');
     await expect(content.getOne('1')).rejects.toMatchObject({ name: 'NotFound' });
     await expect(content.getContent!('1', 'body')).rejects.toMatchObject({ name: 'NoSuchKey' });
+  });
+
+  it('content: getList reports an item it cannot read, and passes over what is not JSON', async () => {
+    const { client, state } = failingOn('GetObjectCommand', '1.json', 'SlowDown');
+    const p = createS3ContentProvider<Doc>({ client, bucket: 'b', contentFields: ['body'] });
+    state.on = false;
+    await p.create({ id: '1', name: 'a' });
+    await client.send(new PutObjectCommand({ Bucket: 'b', Key: 'notes.json', Body: 'not json' }));
+    expect((await p.getList({})).total).toBe(1);
+    state.on = true;
+    await expect(p.getList({})).rejects.toMatchObject({ name: 'SlowDown' });
   });
 
   it('signing with a credentials file that is not there does not read as a missing item', async () => {
