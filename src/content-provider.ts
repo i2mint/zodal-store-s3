@@ -22,7 +22,7 @@ import {
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
 import { applyQuery, compareBinary } from '@zodal/store';
-import { isMissingObject, notFound } from './errors.js';
+import { isMissingObject, notFound, sendWith } from './errors.js';
 
 /** Content reference — matches @zodal/core ContentRef (available in >= 0.2.0). */
 export interface ContentRef {
@@ -73,6 +73,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     listStrategy = 'reference',
     detailStrategy = 'reference',
   } = options;
+  const send = sendWith(client);
   const prefix = options.prefix ?? '';
   const idField = options.idField ?? 'id';
   const contentSet = new Set(contentFields);
@@ -95,7 +96,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
   // --- S3 operations ---
 
   async function readMeta(id: string): Promise<Record<string, any>> {
-    const response = await client.send(new GetObjectCommand({
+    const response = await send(new GetObjectCommand({
       Bucket: bucket, Key: metaKey(id),
     }));
     const body = await response.Body!.transformToString();
@@ -122,14 +123,14 @@ export function createS3ContentProvider<T extends Record<string, any>>(
   }
 
   async function writeMeta(id: string, meta: Record<string, any>): Promise<void> {
-    await client.send(new PutObjectCommand({
+    await send(new PutObjectCommand({
       Bucket: bucket, Key: metaKey(id),
       Body: JSON.stringify(meta), ContentType: 'application/json',
     }));
   }
 
   async function readContent(id: string, field: string): Promise<unknown> {
-    const response = await client.send(new GetObjectCommand({
+    const response = await send(new GetObjectCommand({
       Bucket: bucket, Key: contentKey(id, field),
     }));
     // Return as Uint8Array for binary content
@@ -154,7 +155,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
       contentType = 'application/json';
     }
 
-    await client.send(new PutObjectCommand({
+    await send(new PutObjectCommand({
       Bucket: bucket, Key: contentKey(id, field),
       Body: body, ContentType: contentType,
     }));
@@ -164,7 +165,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     // Delete all content objects for this item
     for (const field of contentFields) {
       try {
-        await client.send(new DeleteObjectCommand({
+        await send(new DeleteObjectCommand({
           Bucket: bucket, Key: contentKey(id, field),
         }));
       } catch {
@@ -174,7 +175,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
   }
 
   async function deleteMeta(id: string): Promise<void> {
-    await client.send(new DeleteObjectCommand({
+    await send(new DeleteObjectCommand({
       Bucket: bucket, Key: metaKey(id),
     }));
   }
@@ -220,7 +221,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     let continuationToken: string | undefined;
 
     do {
-      const response = await client.send(new ListObjectsV2Command({
+      const response = await send(new ListObjectsV2Command({
         Bucket: bucket, Prefix: prefix, ContinuationToken: continuationToken,
       }));
 
@@ -229,7 +230,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
           // Only read .json files directly under prefix (not content sub-keys)
           if (obj.Key && obj.Key.endsWith('.json') && !obj.Key.includes('/', prefix.length)) {
             try {
-              const resp = await client.send(new GetObjectCommand({
+              const resp = await send(new GetObjectCommand({
                 Bucket: bucket, Key: obj.Key,
               }));
               const body = await resp.Body!.transformToString();

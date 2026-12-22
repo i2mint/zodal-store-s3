@@ -17,7 +17,7 @@ import {
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
 import { applyQuery } from '@zodal/store';
-import { isMissingObject, notFound } from './errors.js';
+import { isMissingObject, notFound, sendWith } from './errors.js';
 import { keySegment, legacySegment } from './key-segment.js';
 
 export interface S3ProviderOptions {
@@ -37,6 +37,7 @@ export function createS3Provider<T extends Record<string, any>>(
   options: S3ProviderOptions,
 ): DataProvider<T> {
   const { client, bucket, searchFields } = options;
+  const send = sendWith(client);
   const prefix = options.prefix ?? '';
   const idField = options.idField ?? 'id';
   let nextId = Date.now();
@@ -85,7 +86,7 @@ export function createS3Provider<T extends Record<string, any>>(
 
   /** After writing at the new key, remove a legacy copy (migrates the item on its next write). */
   async function dropLegacy(foundAt: string, id: string): Promise<void> {
-    if (foundAt !== itemKey(id)) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: foundAt }));
+    if (foundAt !== itemKey(id)) await send(new DeleteObjectCommand({ Bucket: bucket, Key: foundAt }));
   }
 
   /** Reject the whole call on an id that cannot be a key (empty, too long) before any write. */
@@ -98,13 +99,13 @@ export function createS3Provider<T extends Record<string, any>>(
   }
 
   async function readObject(key: string): Promise<T> {
-    const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const response = await send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const body = await response.Body!.transformToString();
     return JSON.parse(body);
   }
 
   async function writeObject(id: string, item: T): Promise<void> {
-    await client.send(new PutObjectCommand({
+    await send(new PutObjectCommand({
       Bucket: bucket,
       Key: itemKey(id),
       Body: JSON.stringify(item),
@@ -113,7 +114,7 @@ export function createS3Provider<T extends Record<string, any>>(
   }
 
   async function deleteObject(id: string): Promise<void> {
-    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: itemKey(id) }));
+    await send(new DeleteObjectCommand({ Bucket: bucket, Key: itemKey(id) }));
   }
 
   async function listAllItems(): Promise<T[]> {
@@ -121,7 +122,7 @@ export function createS3Provider<T extends Record<string, any>>(
     let continuationToken: string | undefined;
 
     do {
-      const response = await client.send(new ListObjectsV2Command({
+      const response = await send(new ListObjectsV2Command({
         Bucket: bucket,
         Prefix: prefix,
         ContinuationToken: continuationToken,
@@ -198,7 +199,7 @@ export function createS3Provider<T extends Record<string, any>>(
 
     async delete(id: string): Promise<void> {
       const { key } = await readExisting(id);
-      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+      await send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
 
     async deleteMany(ids: string[]): Promise<void> {
@@ -207,7 +208,7 @@ export function createS3Provider<T extends Record<string, any>>(
       for (const id of ids) {
         await deleteObject(id);
         const legacy = legacyKey(id);
-        if (legacy) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: legacy }));
+        if (legacy) await send(new DeleteObjectCommand({ Bucket: bucket, Key: legacy }));
       }
     },
 
@@ -215,7 +216,7 @@ export function createS3Provider<T extends Record<string, any>>(
       const id = getItemId(data);
       await writeObject(id, data);
       const legacy = legacyKey(id);
-      if (legacy) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: legacy }));
+      if (legacy) await send(new DeleteObjectCommand({ Bucket: bucket, Key: legacy }));
       return { ...data };
     },
 

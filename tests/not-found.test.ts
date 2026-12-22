@@ -18,11 +18,16 @@ describe('a missing object rejects with NotFound, a missing bucket does not', ()
     for (const call of calls(make(failing('NoSuchKey', 404)))) {
       await expect(call()).rejects.toMatchObject({ name: 'NotFound', id: 'x', message: 'Item not found: x' });
     }
-    for (const [name, status] of [['NoSuchBucket', 404], ['AccessDenied', 403]] as const) {
+    for (const [name, status] of [['NoSuchBucket', 404], ['NoSuchAccessPoint', 404], ['AccessDenied', 403]] as const) {
       const p = make(failing(name, status));
       for (const call of calls(p)) await expect(call()).rejects.toMatchObject({ name });
       await expect(p.updateMany(['x'], { name: 'b' })).rejects.toMatchObject({ name });
       await expect(p.create({ id: 'x', name: 'a' })).rejects.toMatchObject({ name });
+    }
+    // The SDK's name for a 404 without an S3 code (a proxy's page): nobody may take it for a missing item.
+    const p = make(failing('NotFound', 404));
+    for (const call of [...calls(p), () => p.updateMany(['x'], { name: 'b' }), () => p.create({ id: 'x', name: 'a' }), () => p.getList({})]) {
+      await expect(call()).rejects.toMatchObject({ name: 'Error', cause: { name: 'NotFound' } });
     }
   });
 });
