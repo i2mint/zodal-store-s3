@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createS3ContentProvider, createS3Provider } from '../src/index.js';
+import { createS3BlobProvider, createS3ContentProvider, createS3Provider } from '../src/index.js';
 
 type Row = { id: string; name: string; body?: string };
 
@@ -27,6 +27,16 @@ describe('a missing object rejects with NotFound, a missing bucket does not', ()
     // The SDK's name for a 404 without an S3 code (a proxy's page): nobody may take it for a missing item.
     const p = make(failing('NotFound', 404));
     for (const call of [...calls(p), () => p.updateMany(['x'], { name: 'b' }), () => p.create({ id: 'x', name: 'a' }), () => p.getList({})]) {
+      await expect(call()).rejects.toMatchObject({ name: 'Error', cause: { name: 'NotFound' } });
+    }
+  });
+
+  it('a credentials file that is not there is no missing item, nor is an unnamed 404 of a blob', async () => {
+    const client = { send: async () => { throw Object.assign(new Error('ENOENT: /no/token'), { code: 'ENOENT' }); } } as any;
+    const error = await providers.items(client).getOne('x').then(() => undefined, (e) => e);
+    expect([error.name, error.code, error.cause.code]).toEqual(['Error', undefined, 'ENOENT']);
+    const blobs = createS3BlobProvider<Row>({ client: failing('NotFound', 404), bucket: 'b', contentFields: ['body'] });
+    for (const call of [() => blobs.getContent!('x', 'body'), () => blobs.setContent!('x', 'body', 'text')]) {
       await expect(call()).rejects.toMatchObject({ name: 'Error', cause: { name: 'NotFound' } });
     }
   });

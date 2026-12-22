@@ -13,16 +13,19 @@ interface Sender {
 }
 
 /**
- * `client.send`, except that a 404 without an S3 error code, which the SDK names `NotFound`, gets
- * another name: `isNotFound` of `@zodal/store` would take it for "no item has this id".
+ * `client.send`, except for two failures that `@zodal/store` would take for "no item has this id",
+ * which get another name and code (the SDK's error is the `cause`): a 404 without an S3 error code,
+ * which the SDK names `NotFound`, and a credentials file that is not there (`ENOENT`).
  */
 export function sendWith(client: Sender): (command: any) => Promise<any> {
   return async (command) => {
     try {
       return await client.send(command);
     } catch (err) {
-      if ((err as { name?: unknown } | null)?.name !== 'NotFound') throw err;
-      throw new Error('S3 answered 404 without saying what is missing (a wrong endpoint, or a proxy?)', { cause: err });
+      const { name, code, message } = (err ?? {}) as { name?: unknown; code?: unknown; message?: unknown };
+      if (name === 'NotFound') throw new Error('S3 answered 404 without saying what is missing (a wrong endpoint, or a proxy?)', { cause: err });
+      if (code === 'ENOENT') throw new Error(`The S3 client could not read a file it needs (credentials?): ${message}`, { cause: err });
+      throw err;
     }
   };
 }
