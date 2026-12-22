@@ -20,6 +20,7 @@
  */
 
 import { keySegment } from './key-segment.js';
+import { callSdk } from './errors.js';
 import type { S3Client } from '@aws-sdk/client-s3';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -49,7 +50,7 @@ export async function getPresignedContentRef(
   expiresIn = 3600,
 ): Promise<ContentRef> {
   const command = new GetObjectCommand({ Bucket: bucket, Key: key });
-  const url = await getSignedUrl(client, command, { expiresIn });
+  const url = await callSdk(() => getSignedUrl(client, command, { expiresIn }));
 
   return {
     _tag: 'ContentRef',

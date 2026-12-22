@@ -69,6 +69,14 @@ splitOptions(descriptor, options).data; // { bucket: 'my-bucket', prefix: 'proje
 
 `client` (which holds the region and credentials) is a live option: supplied in code, never shown, shared or exported, so no credential appears among the data options. `urlFor`, `contentKey` and `toContentRef` are live too. `contentDescriptor` is marked `composite`; for a cross-backend split, give `blobDescriptor` to `bifurcatedDescriptor` from `@zodal/store/descriptor`.
 
+## Permissions, and content that cannot be read
+
+Only S3's "no such key" means "no item" or "no content". Any other failure (access denied, throttling, network) rejects, so nothing that writes only what is absent can replace content it could not read. `createS3BlobProvider` reads every content field in `getOne`: one field that cannot be read rejects the call, for the other fields too, and so does `getContent` of `createBifurcatedProvider`, which goes through it. Its `getList` answers only whether it holds an id; any other filter is an error. `getList` of `createS3ContentProvider` passes over a `.json` object that is not valid JSON.
+
+**Grant `s3:ListBucket` on the bucket.** Without it S3 answers 403 `AccessDenied`, not "no such key", for an object that is not there, so reading an item that lacks any one of its content fields rejects, and so does a first `ifAbsent` write.
+
+`delete` rejects when a content object cannot be deleted, after trying the others; `createS3ContentProvider` then keeps the item, so the call can be repeated; its `deleteMany` stops there. Behind `createBifurcatedProvider` of `@zodal/store`, `delete` and `update` pass over a failure of the content provider: the item goes, or is updated, and the content object stays as it was.
+
 ## Capabilities
 
 | Capability | Supported |
