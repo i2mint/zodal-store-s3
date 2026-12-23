@@ -26,6 +26,7 @@
  * ```
  */
 
+import { contentToWrite } from './content-refs.js';
 import { keySegment } from './key-segment.js';
 import { deleteAll, isMissingObject, sendWith } from './errors.js';
 import type { S3Client } from '@aws-sdk/client-s3';
@@ -106,6 +107,12 @@ export function createS3BlobProvider<T extends Record<string, any>>(
     return null;
   }
 
+  /** The content fields among `data` to store (`id`: none for a new item). Rejects for a reference to other content. */
+  async function blobsOf(data: Record<string, any>, id?: string): Promise<[field: string, value: unknown][]> {
+    const given = Object.entries(data).filter(([key, value]) => contentSet.has(key) && value !== undefined);
+    return Object.entries(await contentToWrite(Object.fromEntries(given), id));
+  }
+
   async function putBlob(id: string, field: string, content: unknown): Promise<void> {
     let body: string | Uint8Array;
     let contentType = 'application/octet-stream';
@@ -182,24 +189,17 @@ export function createS3BlobProvider<T extends Record<string, any>>(
 
     async create(data: Partial<T>): Promise<T> {
       const id = String((data as any)[idField]);
-      for (const [key, value] of Object.entries(data as Record<string, any>)) {
-        if (contentSet.has(key) && value !== undefined) {
-          await putBlob(id, key, value);
-        }
-      }
+      for (const [field, value] of await blobsOf(data)) await putBlob(id, field, value);
       return { [idField]: id } as T;
     },
 
     async update(id: string, data: Partial<T>): Promise<T> {
-      for (const [key, value] of Object.entries(data as Record<string, any>)) {
-        if (contentSet.has(key) && value !== undefined) {
-          await putBlob(id, key, value);
-        }
-      }
+      for (const [field, value] of await blobsOf(data, id)) await putBlob(id, field, value);
       return { [idField]: id } as T;
     },
 
     async updateMany(ids: string[], data: Partial<T>): Promise<T[]> {
+      for (const id of ids) await blobsOf(data, id); // before any is written
       return Promise.all(ids.map(id => this.update(id, data)));
     },
 
@@ -237,7 +237,7 @@ export function createS3BlobProvider<T extends Record<string, any>>(
       if (!contentSet.has(field)) {
         throw new Error(`'${field}' is not a content field`);
       }
-      await putBlob(id, field, content);
+      for (const [, value] of await blobsOf({ [field]: content }, id)) await putBlob(id, field, value);
       const url = await resolveUrl(id, field);
       return { _tag: 'ContentRef' as const, field, itemId: id, ...(url ? { url } : {}) };
     },

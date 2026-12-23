@@ -29,6 +29,7 @@ tests/
 - Client-side query through `applyQuery()` from `@zodal/store` (the content provider passes `compareBinary` to keep code-unit string order, and excludes content fields from search)
 - `create` with an existing id rejects; `upsert` overwrites. `delete` of a missing id rejects; `updateMany`/`deleteMany` skip missing ids
 - Only S3 not-found errors (`isNotFound`) are read as "missing"; other errors propagate
+- Every write of content goes through `contentToWrite` (`src/content-refs.ts`), before anything is written: an item's own `ContentRef` is left out, any other is refused. It is a copy of the function `@zodal/store` has from 0.3 on; replace it when 0.2 is no longer accepted
 - S3Client is injected via options (dependency injection)
 - Descriptors (`src/descriptor.ts`, built with `defineProviderDescriptor` from `@zodal/store/descriptor`): `client` and the function options are `z.custom()` (live, never shared); no factory builds its own client, so there is no credential among the data options. `contentKey` is declared `sensitivity: 'public'` (its name trips the secret-name heuristic). Keep each options schema in step with its factory's options (validation strips undeclared keys). `create` imports the provider lazily, but the main entry still loads `@aws-sdk/client-s3` through the factory re-exports
 - Tests use an in-memory Map-based mock of S3Client
