@@ -71,7 +71,7 @@ splitOptions(descriptor, options).data; // { bucket: 'my-bucket', prefix: 'proje
 
 ## Editing an item keeps its content
 
-`getOne` gives a content field as a `ContentRef`, so an item that is read, changed and written back carries references. In a write (`create`, `update`, `updateMany`, `setContent`), the item's own reference means "unchanged" and is left out; any other reference rejects before anything is written: read the content first, and write that. `createS3BlobProvider` follows the same rule. References made by your own `toContentRef` count as the item's own when it makes the same one again. Up to 0.2.0, the JSON of the reference replaced the content object.
+`getOne` gives a content field as a `ContentRef`, so an item that is read, changed and written back carries references. In a write (`create`, `update`, `updateMany`, `setContent`), the item's own reference means "unchanged" and is left out; any other reference rejects before anything is written: read the content first, and write that. `createS3BlobProvider` follows the same rule. References made by your own `toContentRef` count as the item's own when it makes the same one again. Earlier versions replaced the content object by the JSON of the reference.
 
 ## Permissions, and content that cannot be read
 

@@ -58,6 +58,13 @@ describe('content provider: a reference in a write', () => {
     expect(await text(p, 'b')).toBe('body of b');
   });
 
+  it('updateMany skips an id with no item, also beside a reference', async () => {
+    const p = await makeContent();
+    await p.updateMany(['a', 'gone'], { title: 'Changed', body: ref('a') });
+    expect((await p.getOne('a')).title).toBe('Changed');
+    expect(await text(p, 'a')).toBe('body of a');
+  });
+
   it('create refuses a reference, its own id included, and leaves no item', async () => {
     const p = await makeContent();
     for (const itemId of ['a', 'c']) await expect(p.create({ id: 'c', title: 'C', body: ref(itemId) })).rejects.toThrow(/reference/);

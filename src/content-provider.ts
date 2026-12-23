@@ -22,6 +22,7 @@ import {
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
 import { applyQuery, compareBinary } from '@zodal/store';
+import { isContentRef } from '@zodal/core';
 import { contentToWrite } from './content-refs.js';
 import { deleteAll, isMissingObject, notFound, sendWith } from './errors.js';
 
@@ -330,9 +331,11 @@ export function createS3ContentProvider<T extends Record<string, any>>(
       // An id that cannot be a key (empty, too long) rejects the whole call before any write;
       // then ids with no item are skipped (the DataProvider contract).
       for (const id of ids) keySegment(id);
-      // The same for a reference: one that belongs to one of the items is refused for the others.
+      // Before any is written too: a reference that belongs to one of the items is refused for the others.
       const { content } = splitFields(data as Record<string, any>);
-      for (const id of ids) await contentToWrite(content, id, toContentRef);
+      if (Object.values(content).some(isContentRef)) {
+        for (const id of ids) if (await metaExists(id)) await contentToWrite(content, id, toContentRef);
+      }
       const updated: T[] = [];
       for (const id of ids) {
         if (await metaExists(id)) updated.push(await this.update(id, data));
