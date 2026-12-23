@@ -22,6 +22,8 @@ import {
 import type { DataProvider, GetListParams, GetListResult } from '@zodal/store';
 import type { ProviderCapabilities } from '@zodal/store';
 import { applyQuery, compareBinary } from '@zodal/store';
+import { isContentRef } from '@zodal/core';
+import { contentToWrite } from './content-refs.js';
 import { deleteAll, isMissingObject, notFound, sendWith } from './errors.js';
 
 /** Content reference — matches @zodal/core ContentRef (available in >= 0.2.0). */
@@ -280,6 +282,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     },
 
     async create(data: Partial<T>): Promise<T> {
+      const content = await contentToWrite(splitFields(data as Record<string, any>).content);
       const given = (data as any)[idField];
       if (given != null && (await metaExists(String(given)))) {
         throw new Error(`Item already exists: ${given}`);
@@ -287,7 +290,7 @@ export function createS3ContentProvider<T extends Record<string, any>>(
       let id = given != null ? String(given) : String(nextId++);
       while (given == null && (await metaExists(id))) id = String(nextId++);
       const withId = { ...data, [idField]: id };
-      const { meta, content } = splitFields(withId as Record<string, any>);
+      const { meta } = splitFields(withId as Record<string, any>);
 
       await writeMeta(id, meta);
 
@@ -305,7 +308,8 @@ export function createS3ContentProvider<T extends Record<string, any>>(
     },
 
     async update(id: string, data: Partial<T>): Promise<T> {
-      const { meta, content } = splitFields(data as Record<string, any>);
+      const { meta, content: given } = splitFields(data as Record<string, any>);
+      const content = await contentToWrite(given, id, toContentRef);
 
       let result: Record<string, any>;
       if (Object.keys(meta).length > 0) {
@@ -327,6 +331,11 @@ export function createS3ContentProvider<T extends Record<string, any>>(
       // An id that cannot be a key (empty, too long) rejects the whole call before any write;
       // then ids with no item are skipped (the DataProvider contract).
       for (const id of ids) keySegment(id);
+      // Before any is written too: a reference that belongs to one of the items is refused for the others.
+      const { content } = splitFields(data as Record<string, any>);
+      if (Object.values(content).some(isContentRef)) {
+        for (const id of ids) if (await metaExists(id)) await contentToWrite(content, id, toContentRef);
+      }
       const updated: T[] = [];
       for (const id of ids) {
         if (await metaExists(id)) updated.push(await this.update(id, data));
@@ -381,7 +390,8 @@ export function createS3ContentProvider<T extends Record<string, any>>(
       if (!contentSet.has(field)) {
         throw new Error(`'${field}' is not a content field`);
       }
-      await writeContent(id, field, content);
+      const toWrite = await contentToWrite({ [field]: content }, id, toContentRef);
+      for (const value of Object.values(toWrite)) await writeContent(id, field, value);
       return await toContentRef(id, field);
     },
   } as DataProvider<T>;

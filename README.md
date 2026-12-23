@@ -69,6 +69,10 @@ splitOptions(descriptor, options).data; // { bucket: 'my-bucket', prefix: 'proje
 
 `client` (which holds the region and credentials) is a live option: supplied in code, never shown, shared or exported, so no credential appears among the data options. `urlFor`, `contentKey` and `toContentRef` are live too. `contentDescriptor` is marked `composite`; for a cross-backend split, give `blobDescriptor` to `bifurcatedDescriptor` from `@zodal/store/descriptor`.
 
+## Editing an item keeps its content
+
+`getOne` gives a content field as a `ContentRef`, so an item that is read, changed and written back carries references. In a write (`create`, `update`, `updateMany`, `setContent`), the item's own reference means "unchanged" and is left out; any other reference rejects before anything is written: read the content first, and write that. `createS3BlobProvider` follows the same rule. References made by your own `toContentRef` count as the item's own when it makes the same one again. Earlier versions replaced the content object by the JSON of the reference.
+
 ## Permissions, and content that cannot be read
 
 Only S3's "no such key" means "no item" or "no content". Any other failure (access denied, throttling, network) rejects, so nothing that writes only what is absent can replace content it could not read. `createS3BlobProvider` reads every content field in `getOne`: one field that cannot be read rejects the call, for the other fields too, and so does `getContent` of `createBifurcatedProvider`, which goes through it. Its `getList` answers only whether it holds an id; any other filter is an error. `getList` of `createS3ContentProvider` passes over a `.json` object that is not valid JSON.
